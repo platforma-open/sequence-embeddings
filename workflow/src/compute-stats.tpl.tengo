@@ -103,6 +103,7 @@ self.body(func(inputs) {
 	// ptabler streams with disk spill, so the metaInput 1 core / 4 GiB is enough.)
 	f := exec.formula
 	run := exec.builder().
+		name("count-run-stats").
 		software(soft).
 		// Register the tagged input before the formula that references it (tag lookup
 		// is resolved at build time, so order is not functionally required — but this

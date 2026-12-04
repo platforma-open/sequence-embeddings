@@ -74,6 +74,7 @@ self.body(func(inputs) {
 	embeddingFile := "embeddings/embeddings_" + scopeName + ".parquet"
 
 	builder := exec.builder().
+		name("embed-sequences").
 		software(soft).
 		addAsset(modelAsset, "model").
 		addFile("batch.tsv", batchFile, { tag: "batch" }).
