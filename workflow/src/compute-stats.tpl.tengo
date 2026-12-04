@@ -97,7 +97,7 @@ self.body(func(inputs) {
 	// The counting pass loads the whole source TSV into memory (read_csv, all columns
 	// Utf8), so its RAM tracks the source size rather than a flat budget: ~3× the TSV
 	// bytes (DataFrame + transient copies + arrow) on a 2 GiB base, floored at the old
-	// 4 GiB for small inputs and capped at 32 GiB. cpu gets a couple of cores on large
+	// 4 GiB for small inputs, no upper limit. cpu gets a couple of cores on large
 	// files for the parse. Both fall back to the old fixed 4 GiB / 1 core on backends
 	// that cannot evaluate resource formulas. (The seqTb builder above stays light —
 	// ptabler streams with disk spill, so the metaInput 1 core / 4 GiB is enough.)
@@ -112,7 +112,7 @@ self.body(func(inputs) {
 		resources({
 			onCPU: {
 				cpu: f.size("source").dividedBy(f.gib(1)).between(1, 4).staticFallback(1),
-				ram: f.size("source").times(3).plus(f.gib(2)).between(f.gib(4), f.gib(32)).staticFallback("4GiB")
+				ram: f.size("source").times(3).plus(f.gib(2)).atLeast(f.gib(4)).staticFallback("4GiB")
 			}
 		}).
 		writeFile("plan.json", planJson).
