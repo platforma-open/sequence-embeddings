@@ -9,6 +9,7 @@ import {
 import { kind } from "@platforma-open/milaboratories.sequence-embeddings.kind";
 import { EMBEDDING_MODELS, isCompatible } from "./compat";
 import { blockDataModel } from "./dataModel";
+import { applyParams, templateParams } from "./params";
 import { buildScopeConfig, isVdjModality, resolveReceptor, SEQUENCE_SELECTORS } from "./scopes";
 import type { BlockArgs, EmbeddingTask, ScopeConfig, WorkflowStats } from "./types";
 
@@ -84,14 +85,8 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
   // Prerun feeds a lightweight always-rerun template that reports whether the
   // backend advertises a GPU
   .prerunArgs(() => ({}))
-  // The inverse of `init`: the two fields a template seeds are projected back out
-  // unchanged. Live state travels as-is — a half-picked selection is ordinary
-  // state, and the kind's parser accepts it.
-  .templateParams((data) => ({
-    inputAnchor: data.inputAnchor,
-    filterRef: data.filterRef,
-    embedding: data.embedding,
-  }))
+  .templateParams(templateParams)
+  .applyParams(applyParams)
   // Dropdown source for the input picker: datasets, each with its subset columns (e.g.
   // Repertoire Labeling labels) as filters. The pick is written to `inputAnchor` + `filterRef`.
   .output(
