@@ -130,8 +130,9 @@ describe("applyParams", () => {
     }
   });
 
-  test("on defaults it gives what init gave for the same params", () => {
+  test("on defaults it gives what init gave for the same params, plus the seed guard", () => {
     // `init` used to take params: input and subset as given, the selection or a blank one.
+    // It left the seed guard unset; now a picked sequence stamps it for the params' input.
     for (const [, params] of paramsCases) {
       const p = viaJson(params);
       expect(viaJson(applyParams(defaults(), p))).toStrictEqual(
@@ -139,6 +140,8 @@ describe("applyParams", () => {
           inputAnchor: p.inputAnchor,
           filterRef: p.filterRef,
           embedding: p.embedding ?? {},
+          embeddingInitializedForAnchor:
+            p.inputAnchor && p.embedding?.scope ? JSON.stringify(p.inputAnchor) : undefined,
         }),
       );
     }
@@ -160,14 +163,52 @@ describe("applyParams", () => {
   });
 
   test("what the params do not describe is kept", () => {
-    const d = filled();
     const result = applyParams(
-      d,
+      filled(),
       viaJson({ inputAnchor: datasetB, embedding: { scope: heavyCdr3() } }),
     );
-    expect(result.embeddingInitializedForAnchor).toBe(d.embeddingInitializedForAnchor);
     expect(result.mem).toBe(32);
     expect(result.cpu).toBe(8);
     expect(result.defaultBlockLabel).toBe("Clonotyping / Binders");
+  });
+  describe("seed guard", () => {
+    test("creation from params with a picked sequence stamps it for the params' input", () => {
+      const p = viaJson<BlockParams>({
+        inputAnchor: datasetB,
+        filterRef: subset,
+        embedding: { scope: heavyCdr3(), model: "h3berta" },
+      });
+      const result = applyParams(defaults(), p);
+      expect(result.embeddingInitializedForAnchor).toBe(JSON.stringify(p.inputAnchor));
+      expect(result.embedding).toStrictEqual(p.embedding);
+    });
+
+    test("params with a new input and a blank selection clear it", () => {
+      const result = applyParams(filled(), viaJson({ inputAnchor: datasetB }));
+      expect(result.embeddingInitializedForAnchor).toBeUndefined();
+    });
+
+    test("params with a new input and no sequence picked clear it", () => {
+      const result = applyParams(
+        filled(),
+        viaJson({ inputAnchor: datasetB, embedding: { model: "ablang2" } }),
+      );
+      expect(result.embeddingInitializedForAnchor).toBeUndefined();
+    });
+
+    test("params with a new selection for the same input stamp it", () => {
+      const d = filled();
+      d.embeddingInitializedForAnchor = undefined;
+      const p = viaJson<BlockParams>({ inputAnchor: datasetA, embedding: { scope: fr2Region() } });
+      expect(applyParams(d, p).embeddingInitializedForAnchor).toBe(JSON.stringify(p.inputAnchor));
+    });
+
+    test("unchanged params keep it", () => {
+      for (const [, data] of dataCases) {
+        const d = data();
+        const result = applyParams(d, viaJson(templateParams(d)));
+        expect(result.embeddingInitializedForAnchor).toBe(d.embeddingInitializedForAnchor);
+      }
+    });
   });
 });
