@@ -1,5 +1,14 @@
 # @platforma-open/milaboratories.sequence-embeddings.ui
 
+## 1.7.0
+
+### Patch Changes
+
+- 79848ae: Update the Platforma SDK to 1.97 (model, ui-vue, test), with the matching vue and helpers versions.
+- Updated dependencies [e0c1451]
+- Updated dependencies [79848ae]
+  - @platforma-open/milaboratories.sequence-embeddings.model@1.7.0
+
 ## 1.6.0
 
 ### Minor Changes

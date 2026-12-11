@@ -1,5 +1,15 @@
 # @platforma-open/milaboratories.sequence-embeddings.model
 
+## 1.7.0
+
+### Minor Changes
+
+- e0c1451: The block declares `applyParams`, so params from a template or an agent are put onto its data by the block itself: the input, its subset and the embedding selection are set from the params, and everything else is kept.
+
+### Patch Changes
+
+- 79848ae: Update the Platforma SDK to 1.97 (model, ui-vue, test), with the matching vue and helpers versions.
+
 ## 1.6.0
 
 ### Minor Changes
