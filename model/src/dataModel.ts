@@ -13,14 +13,12 @@ import type { BlockDataV1, BlockDataV2, BlockDataV3, EmbeddingCardV2 } from "./t
 function migrateV1ToV2(v1: BlockDataV1): BlockDataV2 {
   return {
     inputAnchor: v1.inputAnchor,
-    embeddings: v1.selectedScopes.map(
-      (s): EmbeddingCardV2 => ({
-        id: s.id,
-        scope: { ...s, isHeavy: false, receptor: "IG" },
-        model: "esm2",
-        fidelity: v1.fidelity,
-      }),
-    ),
+    embeddings: v1.selectedScopes.map((s): EmbeddingCardV2 => ({
+      id: s.id,
+      scope: { ...s, isHeavy: false, receptor: "IG" },
+      model: "esm2",
+      fidelity: v1.fidelity,
+    })),
     embeddingsInitializedForAnchor: v1.scopesInitializedForAnchor,
     mem: v1.mem,
     cpu: v1.cpu,
@@ -50,15 +48,12 @@ export const blockDataModel = new DataModelBuilder({ kind })
   .from<BlockDataV1>("Ver_2026_05_29")
   .migrate<BlockDataV2>("Ver_2026_06_23_models", migrateV1ToV2)
   .migrate<BlockDataV3>("Ver_2026_07_03_single_selection", migrateV2ToV3)
-  // `params` carries the kind's init-params contract, and is undefined when the
-  // block is created outside a template. The fields it can carry keep a default
-  // behind them, so a block created without params starts exactly as before.
-  .init(({ params }) => ({
-    inputAnchor: params?.inputAnchor,
-    filterRef: params?.filterRef,
+  // Defaults only: the block declares `applyParams`, so data from params is
+  // `applyParams(defaults, params)`.
+  .init(() => ({
     // The selection is seeded by the UI on first input connection (specialist-first);
     // starts blank so the dropdowns have an object to bind to before an input exists.
-    embedding: params?.embedding ?? {},
+    embedding: {},
     // mem/cpu are intentionally left UNSET: the workflow sizes the embedding step's
     // resources automatically from device (CPU/GPU) and input volume. They become
     // opt-in overrides — set only when the user fills them in Advanced Settings.
