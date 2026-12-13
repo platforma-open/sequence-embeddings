@@ -43,7 +43,6 @@ self.defineOutputs("stats")
 
 self.body(func(inputs) {
 	cpu := is_undefined(inputs.cpu) ? 1 : inputs.cpu
-	memGiB := is_undefined(inputs.mem) ? 4 : inputs.mem
 
 	// Build the full-source TSV: entity-key axis + one column per source column,
 	// each under the header the caller assigned (the keys of `cols`). Map order is
@@ -68,7 +67,10 @@ self.body(func(inputs) {
 	seqTb.setAxisHeader(inputs.keyAxisSpec, inputs.keyCol)
 	// Deterministic column order: maps.forEach iterates in key-sorted order.
 	maps.forEach(inputs.cols, addSourceColumn)
-	seqTb.mem(string(memGiB) + "GiB")
+	// Memory unset: the SDK sizes it from the input (2x measured need)
+	if !is_undefined(inputs.mem) {
+		seqTb.mem(string(inputs.mem) + "GiB")
+	}
 	seqTb.cpu(cpu)
 	sourceTsv := seqTb.build()
 
@@ -95,12 +97,9 @@ self.body(func(inputs) {
 	planJson := string(canonical.encode({ device: inputs.device, scopes: planScopes }))
 
 	// The counting pass loads the whole source TSV into memory (read_csv, all columns
-	// Utf8), so its RAM tracks the source size rather than a flat budget: ~3× the TSV
-	// bytes (DataFrame + transient copies + arrow) on a 2 GiB base, floored at the old
-	// 4 GiB for small inputs and capped at 32 GiB. cpu gets a couple of cores on large
-	// files for the parse. Both fall back to the old fixed 4 GiB / 1 core on backends
-	// that cannot evaluate resource formulas. (The seqTb builder above stays light —
-	// ptabler streams with disk spill, so the metaInput 1 core / 4 GiB is enough.)
+	// Utf8), so its RAM tracks the source size: 2x measured need, at least 4 GiB.
+	// cpu gets a couple of cores on large files for the parse. Both fall back to the
+	// old fixed 4 GiB / 1 core on backends that cannot evaluate resource formulas.
 	f := exec.formula
 	run := exec.builder().
 		software(soft).
@@ -111,7 +110,7 @@ self.body(func(inputs) {
 		resources({
 			onCPU: {
 				cpu: f.size("source").dividedBy(f.gib(1)).between(1, 4).staticFallback(1),
-				ram: f.size("source").times(3).plus(f.gib(2)).between(f.gib(4), f.gib(32)).staticFallback("4GiB")
+				ram: f.size("source").times(7).plus(f.gib(1)).atLeast(f.gib(4)).staticFallback("4GiB")
 			}
 		}).
 		writeFile("plan.json", planJson).
