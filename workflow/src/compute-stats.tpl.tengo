@@ -125,6 +125,7 @@ self.body(func(inputs) {
 		saveFileContent("stats.json").
 		printErrStreamToStdout().
 		saveStdoutStream().
+		oomRetry().
 		run()
 
 	return {
