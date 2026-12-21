@@ -14,7 +14,10 @@
 // only — NOT in the content ID).
 
 self := import("@platforma-sdk/workflow-tengo:tpl")
+units := import("@platforma-sdk/workflow-tengo:units")
 exec := import("@platforma-sdk/workflow-tengo:exec")
+limits := import("@platforma-sdk/workflow-tengo:exec.limits")
+execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pframes := import("@platforma-sdk/workflow-tengo:pframes")
 canonical := import("@platforma-sdk/workflow-tengo:canonical")
@@ -69,7 +72,7 @@ self.body(func(inputs) {
 	maps.forEach(inputs.cols, addSourceColumn)
 	// Memory unset: the SDK sizes it from the input (2x measured need)
 	if !is_undefined(inputs.mem) {
-		seqTb.mem(string(inputs.mem) + "GiB")
+		seqTb.mem(int(inputs.mem * units.GiB))
 	}
 	seqTb.cpu(cpu)
 	sourceTsv := seqTb.build()
@@ -101,7 +104,7 @@ self.body(func(inputs) {
 	// cpu gets a couple of cores on large files for the parse. Both fall back to the
 	// old fixed 4 GiB / 1 core on backends that cannot evaluate resource formulas.
 	f := exec.formula
-	run := exec.builder().
+	runBuilder := exec.builder().
 		software(soft).
 		// Register the tagged input before the formula that references it (tag lookup
 		// is resolved at build time, so order is not functionally required — but this
@@ -124,9 +127,11 @@ self.body(func(inputs) {
 		arg("--stats").arg("stats.json").
 		saveFileContent("stats.json").
 		printErrStreamToStdout().
-		saveStdoutStream().
-		oomRetry().
-		run()
+		saveStdoutStream()
+	if limits.oomFallbacksSupported(execConstants.HEAVY_QUEUE) {
+		runBuilder.oomRetry()
+	}
+	run := runBuilder.run()
 
 	return {
 		stats: run.getFileContent("stats.json")

@@ -17,8 +17,11 @@
 // tcr-bert, peptideclm-2, ablang2). The tag → asset branch is below.
 
 self := import("@platforma-sdk/workflow-tengo:tpl")
+units := import("@platforma-sdk/workflow-tengo:units")
 ll := import("@platforma-sdk/workflow-tengo:ll")
 exec := import("@platforma-sdk/workflow-tengo:exec")
+limits := import("@platforma-sdk/workflow-tengo:exec.limits")
+execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pConstants := import("@platforma-sdk/workflow-tengo:pframes.constants")
 models := import(":models")
@@ -39,7 +42,7 @@ self.body(func(inputs) {
 	// static value wins over the data-driven formula for that dimension, on both the
 	// CPU and GPU paths (below). mem is given in GiB.
 	cpuOverride := inputs.cpu                                                   // number | undefined
-	ramOverride := is_undefined(inputs.mem) ? undefined : string(inputs.mem) + "GiB"
+	ramOverride := is_undefined(inputs.mem) ? undefined : int(inputs.mem * units.GiB)
 
 	// Per-model recipe (inputKind, loader family, pairMode, embLayer, poolSpecials)
 	// comes from the central registry (models.lib) — the single source of truth,
@@ -129,8 +132,8 @@ self.body(func(inputs) {
 		// per-batch work ~= its token volume ~= the batch TSV byte size. Size cores
 		// from it (4..16) and RAM per core (the larger of these cores and a cpu override)
 		// so ~cores/2 resident model copies fit — the fan-out the runner auto-sizes from
-		// --max-memory-gb. Both dimensions carry a .staticFallback at 16 cores, used on
-		// backends that cannot evaluate resource formulas.
+		// --max-memory-gb. Backends without formulas size RAM for 16 cores
+		// unless the CPU override is higher.
 		cores := f.size("batch").dividedBy(f.mib(2)).between(4, 16)
 		// GiB per core: 2x measured need
 		ramPerCore := { "esm2-150M": 4, "esm2-650M": 6, "currab": 6 }[modelTag]
@@ -138,12 +141,16 @@ self.body(func(inputs) {
 			ramPerCore = 2
 		}
 		ramCores := is_undefined(cpuOverride) ? cores : cores.atLeast(int(cpuOverride))
+		fallbackCores := !is_undefined(cpuOverride) && cpuOverride > 16 ? int(cpuOverride) : 16
 		builder.resources({
 			onCPU: {
 				cpu: is_undefined(cpuOverride) ? cores.staticFallback(16) : cpuOverride,
-				ram: is_undefined(ramOverride) ? ramCores.times(f.gib(ramPerCore)).staticFallback(string(16 * ramPerCore) + "GiB") : ramOverride
+				ram: is_undefined(ramOverride) ? ramCores.times(f.gib(ramPerCore)).staticFallback(string(fallbackCores * ramPerCore) + "GiB") : ramOverride
 			}
 		})
+		if limits.oomFallbacksSupported(execConstants.HEAVY_QUEUE) {
+			builder.oomRetry()
+		}
 	}
 
 	run := builder.
