@@ -20,4 +20,13 @@ cpuEmbedding := func(modelTag, cpuOverride, ramOverrideBytes) {
 	return { cpu: cpu, ram: ram }
 }
 
-export { cpuEmbedding: cpuEmbedding }
+// The counting pass reads the whole source TSV into memory.
+stats := func() {
+	source := f.size("source")
+	return {
+		cpu: source.dividedBy(f.gib(1)).between(1, 4).staticFallback(1),
+		ram: source.times(7).plus(f.gib(1)).atLeast(f.gib(4)).staticFallback("4GiB")
+	}
+}
+
+export { cpuEmbedding: cpuEmbedding, stats: stats }

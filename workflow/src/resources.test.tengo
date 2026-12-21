@@ -33,3 +33,19 @@ TestEmbeddingOverrides := func() {
 	manual := resources.cpuEmbedding("currab", 20, 4608 * units.MiB)
 	test.isEqual(4608 * units.MiB, manual.ram)
 }
+
+TestStatsResources := func() {
+	spec := resources.stats()
+	files := ["source.tsv"]
+	eval := func(node, bytes) {
+		ast := f.resolveAst(node, { source: files }, files)
+		return f.evaluateResource(ast, { size: func(files) { return bytes } }, "test")
+	}
+	test.isEqual(1, eval(spec.cpu, 1))
+	test.isEqual(2, eval(spec.cpu, 2 * units.GiB))
+	test.isEqual(4, eval(spec.cpu, 8 * units.GiB))
+	test.isEqual(4 * units.GiB, eval(spec.ram, 1))
+	test.isEqual(15 * units.GiB, eval(spec.ram, 2 * units.GiB))
+	test.isEqual(1, f.fallbackOf(spec.cpu))
+	test.isEqual("4GiB", f.fallbackOf(spec.ram))
+}
