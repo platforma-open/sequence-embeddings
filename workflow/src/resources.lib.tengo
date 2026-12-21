@@ -1,0 +1,23 @@
+exec := import("@platforma-sdk/workflow-tengo:exec")
+f := exec.formula
+
+// Worker processes keep their own model copies. Reserve twice the measured
+// memory per core and never let a low CPU override reduce the batch estimate.
+cpuEmbedding := func(modelTag, cpuOverride, ramOverrideBytes) {
+	cores := f.size("batch").dividedBy(f.mib(2)).between(4, 16)
+	cpu := is_undefined(cpuOverride) ? cores.staticFallback(16) : cpuOverride
+	if !is_undefined(ramOverrideBytes) {
+		return { cpu: cpu, ram: ramOverrideBytes }
+	}
+
+	gibPerCore := { "esm2-150M": 4, "esm2-650M": 6, "currab": 6 }[modelTag]
+	if is_undefined(gibPerCore) {
+		gibPerCore = 2
+	}
+	ramCores := is_undefined(cpuOverride) ? cores : cores.atLeast(int(cpuOverride))
+	fallbackCores := !is_undefined(cpuOverride) && cpuOverride > 16 ? int(cpuOverride) : 16
+	ram := ramCores.times(f.gib(gibPerCore)).staticFallback(f.gib(fallbackCores * gibPerCore))
+	return { cpu: cpu, ram: ram }
+}
+
+export { cpuEmbedding: cpuEmbedding }

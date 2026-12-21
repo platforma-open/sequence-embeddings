@@ -1,0 +1,35 @@
+test := import("@platforma-sdk/workflow-tengo:test")
+resources := import(":resources")
+exec := import("@platforma-sdk/workflow-tengo:exec")
+units := import("@platforma-sdk/workflow-tengo:units")
+f := exec.formula
+
+evaluate := func(node, batchMiB) {
+	files := ["batch.tsv"]
+	ast := f.resolveAst(node, { batch: files }, files)
+	return f.evaluateResource(ast, { size: func(files) { return batchMiB * units.MiB } }, "test")
+}
+
+TestEmbeddingMemory := func() {
+	for tag, gibPerCore in { "esm2-150M": 4, "esm2-650M": 6, "currab": 6, "ablang2": 2 } {
+		spec := resources.cpuEmbedding(tag, undefined, undefined)
+		test.isEqual(4, evaluate(spec.cpu, 1))
+		test.isEqual(4 * gibPerCore * units.GiB, evaluate(spec.ram, 1))
+		test.isEqual(16 * gibPerCore * units.GiB, evaluate(spec.ram, 64))
+		test.isEqual(16 * gibPerCore * units.GiB, f.fallbackOf(spec.ram))
+	}
+}
+
+TestEmbeddingOverrides := func() {
+	low := resources.cpuEmbedding("currab", 2, undefined)
+	test.isEqual(2, low.cpu)
+	test.isEqual(48 * units.GiB, evaluate(low.ram, 16))
+	test.isEqual(96 * units.GiB, f.fallbackOf(low.ram))
+
+	high := resources.cpuEmbedding("currab", 20, undefined)
+	test.isEqual(120 * units.GiB, evaluate(high.ram, 1))
+	test.isEqual(120 * units.GiB, f.fallbackOf(high.ram))
+
+	manual := resources.cpuEmbedding("currab", 20, 4608 * units.MiB)
+	test.isEqual(4608 * units.MiB, manual.ram)
+}

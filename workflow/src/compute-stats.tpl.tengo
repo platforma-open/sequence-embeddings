@@ -10,13 +10,11 @@
 // (source column data × scope metadata × keyAxis × device × model): the same data
 // + selection dedups across re-runs and projects. The scope metadata uses seqN
 // header indices and feature/chain/label (NOT anchor-specific column ids), so the
-// content ID stays project-independent. cpu/mem ride as metaInputs (scheduling
-// only — NOT in the content ID).
+// content ID stays project-independent. CPU is scheduling metadata.
 
 self := import("@platforma-sdk/workflow-tengo:tpl")
-units := import("@platforma-sdk/workflow-tengo:units")
 exec := import("@platforma-sdk/workflow-tengo:exec")
-limits := import("@platforma-sdk/workflow-tengo:exec.limits")
+execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
 execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pframes := import("@platforma-sdk/workflow-tengo:pframes")
@@ -38,8 +36,7 @@ self.validateInputs({
 	inputKind: "string",    // the run's model sequence prep -> --input-kind (transform-aware counts)
 	pairMode: "string",     // "concat" | "joint" -> --pair-mode (joint = combined-length truncation)
 	"filter,?": "any",      // subset column {spec,data}; set only on a subset run
-	"cpu,?": "number",      // metaInput — scheduling only, NOT in the content-ID
-	"mem,?": "number"       // metaInput (GiB) — scheduling only, NOT in the content-ID
+	"cpu,?": "number"
 })
 
 self.defineOutputs("stats")
@@ -70,10 +67,7 @@ self.body(func(inputs) {
 	seqTb.setAxisHeader(inputs.keyAxisSpec, inputs.keyCol)
 	// Deterministic column order: maps.forEach iterates in key-sorted order.
 	maps.forEach(inputs.cols, addSourceColumn)
-	// Memory unset: the SDK sizes it from the input (2x measured need)
-	if !is_undefined(inputs.mem) {
-		seqTb.mem(int(inputs.mem * units.GiB))
-	}
+	// Let the SDK size the source table from its input.
 	seqTb.cpu(cpu)
 	sourceTsv := seqTb.build()
 
@@ -128,7 +122,7 @@ self.body(func(inputs) {
 		saveFileContent("stats.json").
 		printErrStreamToStdout().
 		saveStdoutStream()
-	if limits.oomFallbacksSupported(execConstants.HEAVY_QUEUE) {
+	if execLimits.oomFallbacksSupported(execConstants.HEAVY_QUEUE) {
 		runBuilder.oomRetry()
 	}
 	run := runBuilder.run()
