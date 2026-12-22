@@ -1,0 +1,72 @@
+test := import("@platforma-sdk/workflow-tengo:test")
+ll := import("@platforma-sdk/workflow-tengo:ll")
+exec := import("@platforma-sdk/workflow-tengo:exec")
+constants := import("@platforma-sdk/workflow-tengo:exec.constants")
+fallback := import("@platforma-sdk/workflow-tengo:exec.fallback")
+units := import("@platforma-sdk/workflow-tengo:units")
+resources := import(":resources")
+f := exec.formula
+
+// Record the inputs passed to the real builder. Its retry entries expose
+// the static RAM fallback, so evaluate the initial formulas separately.
+check := func(configure, sizes, cpu, ram, staticRam) {
+	for enabled in [false, true] {
+		cmd := exec.builder().cmd("run").saveFile("output")
+		attach := cmd.addFile
+		apply := cmd.resources
+		tags := {}
+		files := []
+		request := undefined
+		cmd.addFile = func(name, file, opts) {
+			tags[opts.tag] = [name]
+			files = append(files, name)
+			return attach(name, file, opts)
+		}
+		cmd.resources = func(spec) {
+			test.isEqual(constants.HEAVY_QUEUE, spec.queue)
+			request = spec.onCPU
+			return apply(spec)
+		}
+		configure(cmd, func(queue) {
+			test.isEqual(constants.HEAVY_QUEUE, queue)
+			return enabled
+		})
+		evaluate := func(value) {
+			if is_int(value) { return value }
+			if is_string(value) { return fallback.ramBytes(value) }
+			ast := f.resolveAst(value, tags, files)
+			return f.evaluateResource(ast, { size: func(names) { return sizes[names[0]] } }, "test")
+		}
+		test.isEqual(cpu, evaluate(request.cpu))
+		test.isEqual(ram, evaluate(request.ram))
+		test.isEqual(staticRam, fallback.ramBytes(cmd._ramRequest()))
+		if enabled {
+			for factor in [2, 4] {
+				cmd = cmd._fallbackEntries().OOM[0].builder
+				test.isEqual(factor * staticRam, fallback.ramBytes(cmd._ramRequest()))
+			}
+		}
+		test.isTrue(is_undefined(cmd._fallbackEntries()), "no additional retries")
+	}
+}
+
+file := ll.toStrict({ _type: "field" })
+
+TestCpuEmbeddingRetries := func() {
+	check(func(cmd, supported) {
+		resources.configureCpu(cmd, file, "currab", undefined, undefined, supported)
+	}, { "batch.tsv": 16 * units.MiB }, 8, 48 * units.GiB, 96 * units.GiB)
+}
+
+TestStatsRetries := func() {
+	check(func(cmd, supported) {
+		resources.configureStats(cmd, file, supported)
+	}, { "source.tsv": 2 * units.GiB }, 2, 15 * units.GiB, 4 * units.GiB)
+}
+
+TestManualEmbeddingRetries := func() {
+	mem := 4608 * units.MiB
+	check(func(cmd, supported) {
+		resources.configureCpu(cmd, file, "currab", 6, mem, supported)
+	}, {}, 6, mem, mem)
+}

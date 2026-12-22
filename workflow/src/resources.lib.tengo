@@ -1,3 +1,4 @@
+execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
 exec := import("@platforma-sdk/workflow-tengo:exec")
 f := exec.formula
 
@@ -31,4 +32,27 @@ stats := func() {
 	}
 }
 
-export { cpuEmbedding: cpuEmbedding, stats: stats }
+configure := func(cmd, request, supportsOom) {
+	queue := execConstants.HEAVY_QUEUE
+	cmd.resources({ queue: queue, onCPU: request })
+	// Without OOM reporting, oomRetry() starts with the largest retry
+	// allocation. Keep the initial request on unsupported queues.
+	if supportsOom(queue) {
+		cmd.oomRetry()
+	}
+}
+
+configureCpu := func(cmd, batch, modelTag, cpu, ram, supportsOom) {
+	cmd.addFile("batch.tsv", batch, { tag: "batch" })
+	configure(cmd, cpuEmbedding(modelTag, cpu, ram), supportsOom)
+}
+
+configureStats := func(cmd, source, supportsOom) {
+	cmd.addFile("source.tsv", source, { tag: "source" })
+	configure(cmd, stats(), supportsOom)
+}
+
+export {
+	configureCpu: configureCpu, configureStats: configureStats,
+	cpuEmbedding: cpuEmbedding, stats: stats
+}

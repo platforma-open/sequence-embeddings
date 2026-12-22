@@ -16,7 +16,6 @@ self := import("@platforma-sdk/workflow-tengo:tpl")
 resources := import(":resources")
 exec := import("@platforma-sdk/workflow-tengo:exec")
 execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
-execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pframes := import("@platforma-sdk/workflow-tengo:pframes")
 canonical := import("@platforma-sdk/workflow-tengo:canonical")
@@ -96,8 +95,6 @@ self.body(func(inputs) {
 
 	runBuilder := exec.builder().
 		software(soft).
-		addFile("source.tsv", sourceTsv, { tag: "source" }).
-		resources({ onCPU: resources.stats() }).
 		writeFile("plan.json", planJson).
 		arg("--stats-only").
 		arg("--input").arg("source.tsv").
@@ -110,11 +107,7 @@ self.body(func(inputs) {
 		saveFileContent("stats.json").
 		printErrStreamToStdout().
 		saveStdoutStream()
-	// Without OOM reporting, oomRetry() starts with the largest retry
-	// allocation. Keep the original request on unsupported queues.
-	if execLimits.oomFallbacksSupported(execConstants.HEAVY_QUEUE) {
-		runBuilder.oomRetry()
-	}
+	resources.configureStats(runBuilder, sourceTsv, execLimits.oomFallbacksSupported)
 	run := runBuilder.run()
 
 	return {
