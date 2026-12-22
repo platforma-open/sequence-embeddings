@@ -3,6 +3,7 @@ f := exec.formula
 
 // Worker processes keep their own model copies. Reserve twice the measured
 // memory per core and never let a low CPU override reduce the batch estimate.
+// Without resource formulas, size automatic RAM for 16 cores or a higher CPU override.
 cpuEmbedding := func(modelTag, cpuOverride, ramOverrideBytes) {
 	cores := f.size("batch").dividedBy(f.mib(2)).between(4, 16)
 	cpu := is_undefined(cpuOverride) ? cores.staticFallback(16) : cpuOverride
@@ -21,6 +22,7 @@ cpuEmbedding := func(modelTag, cpuOverride, ramOverrideBytes) {
 }
 
 // The counting pass reads the whole source TSV into memory.
+// Backends without resource formulas keep the previous 1 CPU and 4 GiB.
 stats := func() {
 	source := f.size("source")
 	return {
