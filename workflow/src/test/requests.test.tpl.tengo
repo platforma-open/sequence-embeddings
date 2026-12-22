@@ -1,0 +1,37 @@
+self := import("@platforma-sdk/workflow-tengo:tpl")
+smart := import("@platforma-sdk/workflow-tengo:smart")
+exec := import("@platforma-sdk/workflow-tengo:exec")
+constants := import("@platforma-sdk/workflow-tengo:exec.constants")
+f := exec.formula
+resources := import(":resources")
+units := import("@platforma-sdk/workflow-tengo:units")
+
+// Render SDK plans only. Inspect one extra entry to catch an unexpected third retry.
+attempts := func(tag, request, large) {
+	name := tag + ".tsv"
+	cmd := exec.builder().cmd("true").addFile(name, smart.createJsonResource(tag), { tag: tag }).saveStdoutStream()
+	resources.configure(cmd, request, func(queue) { return true })
+	rows := []
+	for i := 0; i < 4; i++ {
+		plan := cmd._planWithoutFallbacks(false)
+		cpu := plan.meta[constants.META_INPUT_CPU_FORMULA].getDataAsJson()
+		ram := plan.meta[constants.META_INPUT_MEM_FORMULA].getDataAsJson()
+		evaluate := func(bytes) {
+			metrics := { size: func(files) { return files == [name] ? bytes : 0 } }
+			return { cpu: f.evaluateResource(cpu, metrics, "cpu"), ram: f.evaluateResource(ram, metrics, "ram") }
+		}
+		rows = append(rows, [evaluate(units.MiB), evaluate(large)])
+		entries := cmd._fallbackEntries()
+		if is_undefined(entries) { break }
+		cmd = entries.OOM[0].builder
+	}
+	return rows
+}
+
+self.defineOutputs("attempts")
+self.body(func(inputs) {
+	return { attempts: smart.createJsonResource({
+		embedding: attempts("batch", resources.cpuEmbedding("currab", undefined, undefined), 16 * units.MiB),
+		stats: attempts("source", resources.stats(), 2 * units.GiB)
+	}) }
+})
