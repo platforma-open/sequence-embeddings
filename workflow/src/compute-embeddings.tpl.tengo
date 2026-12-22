@@ -79,6 +79,7 @@ self.body(func(inputs) {
 	builder := exec.builder().
 		software(soft).
 		addAsset(modelAsset, "model").
+		addFile("batch.tsv", batchFile, { tag: "batch" }).
 		writeFile("plan.json", planJson).
 		arg("--input").arg("batch.tsv").
 		arg("--plan").arg("plan.json").
@@ -105,7 +106,6 @@ self.body(func(inputs) {
 	// main.tpl). Each path declares its resources via `.resources()`; an advanced-
 	// settings override (cpuOverride / ramOverrideBytes) wins per dimension where set.
 	if device == "gpu" {
-		builder.addFile("batch.tsv", batchFile, { tag: "batch" })
 		// GPU: the accelerator does the work in ONE streaming process, so the host only
 		// tokenizes and writes Parquet interleaved with the forward pass — no separable
 		// CPU-heavy phase (the heavy PColumn->batch-TSV shaping is upstream CPU execs).
@@ -127,7 +127,7 @@ self.body(func(inputs) {
 			arg("--workers").arg("0").
 			arg("--cpus").argExpr("{system.cpu}")
 
-		resources.configureCpu(builder, batchFile, modelTag, cpuOverride, ramOverrideBytes, execLimits.oomFallbacksSupported)
+		resources.configureCpu(builder, modelTag, cpuOverride, ramOverrideBytes, execLimits.oomFallbacksSupported)
 	}
 
 	run := builder.

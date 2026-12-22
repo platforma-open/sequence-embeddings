@@ -42,8 +42,7 @@ configure := func(cmd, request, supportsOom) {
 	}
 }
 
-configureCpu := func(cmd, batch, modelTag, cpu, ram, supportsOom) {
-	cmd.addFile("batch.tsv", batch, { tag: "batch" })
+configureCpu := func(cmd, modelTag, cpu, ram, supportsOom) {
 	configure(cmd, cpuEmbedding(modelTag, cpu, ram), supportsOom)
 }
 
