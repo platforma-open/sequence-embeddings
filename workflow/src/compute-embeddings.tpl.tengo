@@ -129,6 +129,8 @@ self.body(func(inputs) {
 			arg("--cpus").argExpr("{system.cpu}")
 
 		builder.resources({ onCPU: resources.cpuEmbedding(modelTag, cpuOverride, ramOverrideBytes) })
+		// Without OOM reporting, oomRetry() starts with the largest retry
+		// allocation. Keep the original request on unsupported queues.
 		if execLimits.oomFallbacksSupported(execConstants.HEAVY_QUEUE) {
 			builder.oomRetry()
 		}
