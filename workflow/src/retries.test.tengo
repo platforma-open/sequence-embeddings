@@ -7,36 +7,34 @@ units := import("@platforma-sdk/workflow-tengo:units")
 resources := import(":resources")
 f := exec.formula
 
-// Record the inputs passed to the real builder. Its retry entries expose
-// the static RAM fallback, so evaluate the initial formulas separately.
-check := func(configure, sizes, cpu, ram, staticRam) {
+// Mirror the input attached by each template. Retry entries expose the static
+// RAM fallback, so evaluate the initial formulas separately.
+check := func(spec, tag, size, cpu, ram, staticRam) {
+	name := tag + ".tsv"
+	file := ll.toStrict({ _type: "field" })
+	tags := {}
+	tags[tag] = [name]
 	for enabled in [false, true] {
-		cmd := exec.builder().cmd("run").saveFile("output")
-		attach := cmd.addFile
+		cmd := exec.builder().cmd("run").addFile(name, file, { tag: tag }).saveFile("output")
 		apply := cmd.resources
-		tags := {}
-		files := []
 		request := undefined
-		cmd.addFile = func(name, file, opts) {
-			tags[opts.tag] = [name]
-			files = append(files, name)
-			return attach(name, file, opts)
-		}
 		cmd.resources = func(spec) {
 			test.isEqual(constants.HEAVY_QUEUE, spec.queue)
 			request = spec.onCPU
 			return apply(spec)
 		}
-		configure(cmd, func(queue) {
+		resources.configure(cmd, spec, func(queue) {
 			test.isEqual(constants.HEAVY_QUEUE, queue)
 			return enabled
 		})
-		test.isEqual(1, len(files))
 		evaluate := func(value) {
 			if is_int(value) { return value }
 			if is_string(value) { return fallback.ramBytes(value) }
-			ast := f.resolveAst(value, tags, files)
-			return f.evaluateResource(ast, { size: func(names) { return sizes[names[0]] } }, "test")
+			ast := f.resolveAst(value, tags, [name])
+			return f.evaluateResource(ast, { size: func(names) {
+				test.isEqual([name], names)
+				return size
+			} }, "test")
 		}
 		test.isEqual(cpu, evaluate(request.cpu))
 		test.isEqual(ram, evaluate(request.ram))
@@ -51,27 +49,16 @@ check := func(configure, sizes, cpu, ram, staticRam) {
 	}
 }
 
-file := ll.toStrict({ _type: "field" })
-
-// The shared embedding builder attaches the batch before choosing CPU or GPU.
-checkEmbedding := func(cpu, ram, expectedCpu, expectedRam, staticRam) {
-	check(func(cmd, supported) {
-		cmd.addFile("batch.tsv", file, { tag: "batch" })
-		resources.configureCpu(cmd, "currab", cpu, ram, supported)
-	}, { "batch.tsv": 16 * units.MiB }, expectedCpu, expectedRam, staticRam)
-}
-
 TestCpuEmbeddingRetries := func() {
-	checkEmbedding(undefined, undefined, 8, 48 * units.GiB, 96 * units.GiB)
+	request := resources.cpuEmbedding("currab", undefined, undefined)
+	check(request, "batch", 16 * units.MiB, 8, 48 * units.GiB, 96 * units.GiB)
 }
 
 TestStatsRetries := func() {
-	check(func(cmd, supported) {
-		resources.configureStats(cmd, file, supported)
-	}, { "source.tsv": 2 * units.GiB }, 2, 15 * units.GiB, 4 * units.GiB)
+	check(resources.stats(), "source", 2 * units.GiB, 2, 15 * units.GiB, 4 * units.GiB)
 }
 
 TestManualEmbeddingRetries := func() {
 	mem := 4608 * units.MiB
-	checkEmbedding(6, mem, 6, mem, mem)
+	check(resources.cpuEmbedding("currab", 6, mem), "batch", 16 * units.MiB, 6, mem, mem)
 }

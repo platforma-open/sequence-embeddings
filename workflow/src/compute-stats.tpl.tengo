@@ -95,6 +95,7 @@ self.body(func(inputs) {
 
 	runBuilder := exec.builder().
 		software(soft).
+		addFile("source.tsv", sourceTsv, { tag: "source" }).
 		writeFile("plan.json", planJson).
 		arg("--stats-only").
 		arg("--input").arg("source.tsv").
@@ -107,7 +108,7 @@ self.body(func(inputs) {
 		saveFileContent("stats.json").
 		printErrStreamToStdout().
 		saveStdoutStream()
-	resources.configureStats(runBuilder, sourceTsv, execLimits.oomFallbacksSupported)
+	resources.configure(runBuilder, resources.stats(), execLimits.oomFallbacksSupported)
 	run := runBuilder.run()
 
 	return {

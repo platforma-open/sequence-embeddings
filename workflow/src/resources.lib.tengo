@@ -42,16 +42,4 @@ configure := func(cmd, request, supportsOom) {
 	}
 }
 
-configureCpu := func(cmd, modelTag, cpu, ram, supportsOom) {
-	configure(cmd, cpuEmbedding(modelTag, cpu, ram), supportsOom)
-}
-
-configureStats := func(cmd, source, supportsOom) {
-	cmd.addFile("source.tsv", source, { tag: "source" })
-	configure(cmd, stats(), supportsOom)
-}
-
-export {
-	configureCpu: configureCpu, configureStats: configureStats,
-	cpuEmbedding: cpuEmbedding, stats: stats
-}
+export { configure: configure, cpuEmbedding: cpuEmbedding, stats: stats }

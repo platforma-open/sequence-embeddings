@@ -127,7 +127,8 @@ self.body(func(inputs) {
 			arg("--workers").arg("0").
 			arg("--cpus").argExpr("{system.cpu}")
 
-		resources.configureCpu(builder, modelTag, cpuOverride, ramOverrideBytes, execLimits.oomFallbacksSupported)
+		request := resources.cpuEmbedding(modelTag, cpuOverride, ramOverrideBytes)
+		resources.configure(builder, request, execLimits.oomFallbacksSupported)
 	}
 
 	run := builder.
