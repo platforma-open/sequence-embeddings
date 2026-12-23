@@ -1,0 +1,57 @@
+execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
+exec := import("@platforma-sdk/workflow-tengo:exec")
+f := exec.formula
+
+// Worker processes keep their own model copies. Reserve twice the measured
+// memory per core and never let a low CPU override reduce the batch estimate.
+// Without resource formulas, size automatic RAM for 16 cores or a higher CPU override.
+cpuEmbedding := func(modelTag, cpuOverride, ramOverrideBytes) {
+	cores := f.size("batch").dividedBy(f.mib(2)).between(4, 16)
+	cpu := is_undefined(cpuOverride) ? cores.staticFallback(16) : cpuOverride
+	if !is_undefined(ramOverrideBytes) {
+		return { cpu: cpu, ram: ramOverrideBytes }
+	}
+
+	gibPerCore := { "esm2-150M": 4, "esm2-650M": 6, "currab": 6 }[modelTag]
+	if is_undefined(gibPerCore) {
+		gibPerCore = 2
+	}
+	ramCores := is_undefined(cpuOverride) ? cores : cores.atLeast(int(cpuOverride))
+	fallbackCores := !is_undefined(cpuOverride) && cpuOverride > 16 ? int(cpuOverride) : 16
+	ram := ramCores.times(f.gib(gibPerCore)).staticFallback(f.gib(fallbackCores * gibPerCore))
+	return { cpu: cpu, ram: ram }
+}
+
+// The counting pass reads the whole source TSV into memory.
+// Backends without resource formulas keep the previous 1 CPU and 4 GiB.
+stats := func() {
+	source := f.size("source")
+	return {
+		cpu: source.dividedBy(f.gib(1)).between(1, 4).staticFallback(1),
+		ram: source.times(7).plus(f.gib(1)).atLeast(f.gib(4)).staticFallback("4GiB")
+	}
+}
+
+configure := func(cmd, request, supportsOom) {
+	queue := execConstants.HEAVY_QUEUE
+	cmd.resources({ queue: queue, onCPU: request })
+	// Without OOM reporting, oomRetry() starts with the largest retry
+	// allocation. Keep the initial request on unsupported queues.
+	if supportsOom(queue) {
+		cmd.oomRetry()
+	}
+}
+
+// Retry a host OOM on the same GPU tier. CUDA errors are separate and
+// increasing host RAM cannot resolve them.
+configureGpu := func(cmd, request, supportsOom) {
+	queue := execConstants.HEAVY_QUEUE
+	cmd.resources({ queue: queue, onGPU: request })
+	if supportsOom(queue) {
+		last := cmd.copy().mem(4 * request.ram)
+		retry := cmd.copy().mem(2 * request.ram).fallbacks({ OOM: last })
+		cmd.fallbacks({ OOM: retry })
+	}
+}
+
+export { configureGpu: configureGpu, configure: configure, cpuEmbedding: cpuEmbedding, stats: stats }

@@ -1,0 +1,64 @@
+test := import("@platforma-sdk/workflow-tengo:test")
+ll := import("@platforma-sdk/workflow-tengo:ll")
+exec := import("@platforma-sdk/workflow-tengo:exec")
+constants := import("@platforma-sdk/workflow-tengo:exec.constants")
+fallback := import("@platforma-sdk/workflow-tengo:exec.fallback")
+units := import("@platforma-sdk/workflow-tengo:units")
+resources := import(":resources")
+f := exec.formula
+
+// Mirror the input attached by each template. Retry entries expose the static
+// RAM fallback, so evaluate the initial formulas separately.
+check := func(spec, tag, size, cpu, ram, staticRam) {
+	name := tag + ".tsv"
+	file := ll.toStrict({ _type: "field" })
+	tags := {}
+	tags[tag] = [name]
+	for enabled in [false, true] {
+		cmd := exec.builder().cmd("run").addFile(name, file, { tag: tag }).saveFile("output")
+		apply := cmd.resources
+		request := undefined
+		cmd.resources = func(spec) {
+			test.isEqual(constants.HEAVY_QUEUE, spec.queue)
+			request = spec.onCPU
+			return apply(spec)
+		}
+		resources.configure(cmd, spec, func(queue) {
+			test.isEqual(constants.HEAVY_QUEUE, queue)
+			return enabled
+		})
+		evaluate := func(value) {
+			if is_int(value) { return value }
+			if is_string(value) { return fallback.ramBytes(value) }
+			ast := f.resolveAst(value, tags, [name])
+			return f.evaluateResource(ast, { size: func(names) {
+				test.isEqual([name], names)
+				return size
+			} }, "test")
+		}
+		test.isEqual(cpu, evaluate(request.cpu))
+		test.isEqual(ram, evaluate(request.ram))
+		test.isEqual(staticRam, fallback.ramBytes(cmd._ramRequest()))
+		if enabled {
+			for factor in [2, 4] {
+				cmd = cmd._fallbackEntries().OOM[0].builder
+				test.isEqual(factor * staticRam, fallback.ramBytes(cmd._ramRequest()))
+			}
+		}
+		test.isTrue(is_undefined(cmd._fallbackEntries()), "no additional retries")
+	}
+}
+
+TestCpuEmbeddingRetries := func() {
+	request := resources.cpuEmbedding("currab", undefined, undefined)
+	check(request, "batch", 16 * units.MiB, 8, 48 * units.GiB, 96 * units.GiB)
+}
+
+TestStatsRetries := func() {
+	check(resources.stats(), "source", 2 * units.GiB, 2, 15 * units.GiB, 4 * units.GiB)
+}
+
+TestManualEmbeddingRetries := func() {
+	mem := 4608 * units.MiB
+	check(resources.cpuEmbedding("currab", 6, mem), "batch", 16 * units.MiB, 6, mem, mem)
+}

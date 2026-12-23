@@ -17,11 +17,14 @@
 // tcr-bert, peptideclm-2, ablang2). The tag → asset branch is below.
 
 self := import("@platforma-sdk/workflow-tengo:tpl")
+units := import("@platforma-sdk/workflow-tengo:units")
 ll := import("@platforma-sdk/workflow-tengo:ll")
 exec := import("@platforma-sdk/workflow-tengo:exec")
+execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pConstants := import("@platforma-sdk/workflow-tengo:pframes.constants")
 models := import(":models")
+resources := import(":resources")
 
 soft := assets.importSoftware("@platforma-open/milaboratories.sequence-embeddings.software:compute-embeddings")
 
@@ -39,7 +42,7 @@ self.body(func(inputs) {
 	// static value wins over the data-driven formula for that dimension, on both the
 	// CPU and GPU paths (below). mem is given in GiB.
 	cpuOverride := inputs.cpu                                                   // number | undefined
-	ramOverride := is_undefined(inputs.mem) ? undefined : string(inputs.mem) + "GiB"
+	ramOverrideBytes := is_undefined(inputs.mem) ? undefined : int(inputs.mem * units.GiB)
 
 	// Per-model recipe (inputKind, loader family, pairMode, embLayer, poolSpecials)
 	// comes from the central registry (models.lib) — the single source of truth,
@@ -101,8 +104,8 @@ self.body(func(inputs) {
 
 	// GPU vs CPU tier is decided by the plan's device (itself set from exec.hasGpu in
 	// main.tpl). Each path declares its resources via `.resources()`; an advanced-
-	// settings override (cpuOverride / ramOverride) wins per dimension where set.
-	f := exec.formula
+	// settings override (cpuOverride / ramOverrideBytes) wins per dimension where set.
+	builder.saveFile(embeddingFile).printErrStreamToStdout().saveStdoutStream()
 	if device == "gpu" {
 		// GPU: the accelerator does the work in ONE streaming process, so the host only
 		// tokenizes and writes Parquet interleaved with the forward pass — no separable
@@ -113,38 +116,21 @@ self.body(func(inputs) {
 		// never the 4×L40S g6e.12xlarge the old 16/32/16 request forced. vram rides to the
 		// runner as PLATFORMA_GPU_MEMORY (sizes the token budget); host RAM via the
 		// --max-memory-gb {system.ram.gb} arg above. No --workers/--cpus (single process).
-		builder.resources({
-			onGPU: {
-				cpu: is_undefined(cpuOverride) ? 2 : cpuOverride,
-				ram: is_undefined(ramOverride) ? "8GiB" : ramOverride,
-				vram: string(models.gpuVramGiB(modelTag)) + "GiB"
-			}
-		})
+		resources.configureGpu(builder, {
+			cpu: is_undefined(cpuOverride) ? 2 : cpuOverride,
+			ram: is_undefined(ramOverrideBytes) ? 8 * units.GiB : ramOverrideBytes,
+			vram: string(models.gpuVramGiB(modelTag)) + "GiB"
+		}, execLimits.oomFallbacksSupported)
 	} else {
 		builder.
 			arg("--workers").arg("0").
 			arg("--cpus").argExpr("{system.cpu}")
 
-		// CPU: throughput scales with cores (workers × intra-op threads), and the
-		// per-batch work ~= its token volume ~= the batch TSV byte size. Size cores
-		// from it (4..16) and RAM to 2 GiB/core (8..32 GiB) so ~cores/2 resident model
-		// copies fit — the fan-out the runner auto-sizes from --max-memory-gb. Both
-		// dimensions carry a .staticFallback equal to the old fixed 16 / 32 GiB, used
-		// on backends that cannot evaluate resource formulas.
-		cores := f.size("batch").dividedBy(f.mib(2)).between(4, 16)
-		builder.resources({
-			onCPU: {
-				cpu: is_undefined(cpuOverride) ? cores.staticFallback(16) : cpuOverride,
-				ram: is_undefined(ramOverride) ? cores.times(f.gib(2)).staticFallback("32GiB") : ramOverride
-			}
-		})
+		request := resources.cpuEmbedding(modelTag, cpuOverride, ramOverrideBytes)
+		resources.configure(builder, request, execLimits.oomFallbacksSupported)
 	}
 
-	run := builder.
-		saveFile(embeddingFile).
-		printErrStreamToStdout().
-		saveStdoutStream().
-		run()
+	run := builder.run()
 
 	return {
 		embedding: run.getFile(embeddingFile)

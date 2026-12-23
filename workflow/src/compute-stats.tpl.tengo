@@ -10,11 +10,12 @@
 // (source column data × scope metadata × keyAxis × device × model): the same data
 // + selection dedups across re-runs and projects. The scope metadata uses seqN
 // header indices and feature/chain/label (NOT anchor-specific column ids), so the
-// content ID stays project-independent. cpu/mem ride as metaInputs (scheduling
-// only — NOT in the content ID).
+// content ID stays project-independent. CPU is scheduling metadata.
 
 self := import("@platforma-sdk/workflow-tengo:tpl")
+resources := import(":resources")
 exec := import("@platforma-sdk/workflow-tengo:exec")
+execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pframes := import("@platforma-sdk/workflow-tengo:pframes")
 canonical := import("@platforma-sdk/workflow-tengo:canonical")
@@ -35,15 +36,13 @@ self.validateInputs({
 	inputKind: "string",    // the run's model sequence prep -> --input-kind (transform-aware counts)
 	pairMode: "string",     // "concat" | "joint" -> --pair-mode (joint = combined-length truncation)
 	"filter,?": "any",      // subset column {spec,data}; set only on a subset run
-	"cpu,?": "number",      // metaInput — scheduling only, NOT in the content-ID
-	"mem,?": "number"       // metaInput (GiB) — scheduling only, NOT in the content-ID
+	"cpu,?": "number"
 })
 
 self.defineOutputs("stats")
 
 self.body(func(inputs) {
 	cpu := is_undefined(inputs.cpu) ? 1 : inputs.cpu
-	memGiB := is_undefined(inputs.mem) ? 4 : inputs.mem
 
 	// Build the full-source TSV: entity-key axis + one column per source column,
 	// each under the header the caller assigned (the keys of `cols`). Map order is
@@ -68,7 +67,7 @@ self.body(func(inputs) {
 	seqTb.setAxisHeader(inputs.keyAxisSpec, inputs.keyCol)
 	// Deterministic column order: maps.forEach iterates in key-sorted order.
 	maps.forEach(inputs.cols, addSourceColumn)
-	seqTb.mem(string(memGiB) + "GiB")
+	// Let the SDK size the source table from its input.
 	seqTb.cpu(cpu)
 	sourceTsv := seqTb.build()
 
@@ -94,26 +93,9 @@ self.body(func(inputs) {
 	// Canonical encoding keeps the plan bytes deterministic.
 	planJson := string(canonical.encode({ device: inputs.device, scopes: planScopes }))
 
-	// The counting pass loads the whole source TSV into memory (read_csv, all columns
-	// Utf8), so its RAM tracks the source size rather than a flat budget: ~3× the TSV
-	// bytes (DataFrame + transient copies + arrow) on a 2 GiB base, floored at the old
-	// 4 GiB for small inputs and capped at 32 GiB. cpu gets a couple of cores on large
-	// files for the parse. Both fall back to the old fixed 4 GiB / 1 core on backends
-	// that cannot evaluate resource formulas. (The seqTb builder above stays light —
-	// ptabler streams with disk spill, so the metaInput 1 core / 4 GiB is enough.)
-	f := exec.formula
-	run := exec.builder().
+	runBuilder := exec.builder().
 		software(soft).
-		// Register the tagged input before the formula that references it (tag lookup
-		// is resolved at build time, so order is not functionally required — but this
-		// mirrors compute-embeddings and removes any ambiguity).
 		addFile("source.tsv", sourceTsv, { tag: "source" }).
-		resources({
-			onCPU: {
-				cpu: f.size("source").dividedBy(f.gib(1)).between(1, 4).staticFallback(1),
-				ram: f.size("source").times(3).plus(f.gib(2)).between(f.gib(4), f.gib(32)).staticFallback("4GiB")
-			}
-		}).
 		writeFile("plan.json", planJson).
 		arg("--stats-only").
 		arg("--input").arg("source.tsv").
@@ -125,8 +107,9 @@ self.body(func(inputs) {
 		arg("--stats").arg("stats.json").
 		saveFileContent("stats.json").
 		printErrStreamToStdout().
-		saveStdoutStream().
-		run()
+		saveStdoutStream()
+	resources.configure(runBuilder, resources.stats(), execLimits.oomFallbacksSupported)
+	run := runBuilder.run()
 
 	return {
 		stats: run.getFileContent("stats.json")
