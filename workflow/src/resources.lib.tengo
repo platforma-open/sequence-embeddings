@@ -42,4 +42,16 @@ configure := func(cmd, request, supportsOom) {
 	}
 }
 
-export { configure: configure, cpuEmbedding: cpuEmbedding, stats: stats }
+// Retry a host OOM on the same GPU tier. CUDA errors are separate and
+// increasing host RAM cannot resolve them.
+configureGpu := func(cmd, request, supportsOom) {
+	queue := execConstants.HEAVY_QUEUE
+	cmd.resources({ queue: queue, onGPU: request })
+	if supportsOom(queue) {
+		last := cmd.copy().mem(4 * request.ram)
+		retry := cmd.copy().mem(2 * request.ram).fallbacks({ OOM: last })
+		cmd.fallbacks({ OOM: retry })
+	}
+}
+
+export { configureGpu: configureGpu, configure: configure, cpuEmbedding: cpuEmbedding, stats: stats }

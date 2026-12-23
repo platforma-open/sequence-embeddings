@@ -49,3 +49,31 @@ TestStatsResources := func() {
 	test.isEqual(1, f.fallbackOf(spec.cpu))
 	test.isEqual("4GiB", f.fallbackOf(spec.ram))
 }
+
+TestGpuHostMemory := func() {
+	for enabled in [false, true] {
+		for ram in [8 * units.GiB, 4608 * units.MiB] {
+			cmd := exec.builder().saveFile("out").saveStdoutStream()
+			// The test backend has no GPU. Record the same static requests.
+			cmd.resources = func(spec) {
+				test.isEqual("heavy", spec.queue)
+				g := spec.onGPU
+				return cmd.cpu(g.cpu).mem(g.ram).gpuMemory(g.vram)
+			}
+			resources.configureGpu(cmd, { cpu: 2, ram: ram, vram: "6GiB" }, func(q) {
+				test.isEqual("heavy", q)
+				return enabled
+			})
+			cmd.verify()
+			test.isEqual(ram, cmd._ramRequest())
+			if enabled {
+				for factor in [2, 4] {
+					cmd = cmd._fallbackEntries().OOM[0].builder
+					test.isTrue(cmd._requestsGpu())
+					test.isEqual(factor * ram, cmd._ramRequest())
+				}
+			}
+			test.isTrue(is_undefined(cmd._fallbackEntries()))
+		}
+	}
+}

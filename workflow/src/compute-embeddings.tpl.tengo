@@ -105,6 +105,7 @@ self.body(func(inputs) {
 	// GPU vs CPU tier is decided by the plan's device (itself set from exec.hasGpu in
 	// main.tpl). Each path declares its resources via `.resources()`; an advanced-
 	// settings override (cpuOverride / ramOverrideBytes) wins per dimension where set.
+	builder.saveFile(embeddingFile).printErrStreamToStdout().saveStdoutStream()
 	if device == "gpu" {
 		// GPU: the accelerator does the work in ONE streaming process, so the host only
 		// tokenizes and writes Parquet interleaved with the forward pass — no separable
@@ -115,13 +116,11 @@ self.body(func(inputs) {
 		// never the 4×L40S g6e.12xlarge the old 16/32/16 request forced. vram rides to the
 		// runner as PLATFORMA_GPU_MEMORY (sizes the token budget); host RAM via the
 		// --max-memory-gb {system.ram.gb} arg above. No --workers/--cpus (single process).
-		builder.resources({
-			onGPU: {
-				cpu: is_undefined(cpuOverride) ? 2 : cpuOverride,
-				ram: is_undefined(ramOverrideBytes) ? "8GiB" : ramOverrideBytes,
-				vram: string(models.gpuVramGiB(modelTag)) + "GiB"
-			}
-		})
+		resources.configureGpu(builder, {
+			cpu: is_undefined(cpuOverride) ? 2 : cpuOverride,
+			ram: is_undefined(ramOverrideBytes) ? 8 * units.GiB : ramOverrideBytes,
+			vram: string(models.gpuVramGiB(modelTag)) + "GiB"
+		}, execLimits.oomFallbacksSupported)
 	} else {
 		builder.
 			arg("--workers").arg("0").
@@ -131,11 +130,7 @@ self.body(func(inputs) {
 		resources.configure(builder, request, execLimits.oomFallbacksSupported)
 	}
 
-	run := builder.
-		saveFile(embeddingFile).
-		printErrStreamToStdout().
-		saveStdoutStream().
-		run()
+	run := builder.run()
 
 	return {
 		embedding: run.getFile(embeddingFile)
